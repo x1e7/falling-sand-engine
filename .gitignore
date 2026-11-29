@@ -3,6 +3,7 @@ package/
 cmake-build-*/
 __cmake_systeminformation/
 world.bin
+compile_commands.json
 
 # Prerequisites
 *.d
@@ -37,3 +38,5 @@ world.bin
 *.out
 *.app
 /.cache
+compile_commands.json
+compile_commands.json

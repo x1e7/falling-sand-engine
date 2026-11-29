@@ -1,5 +1,4 @@
 cmake_minimum_required(VERSION 3.24)
-
 project(Sand2D
     VERSION 1.0.0
     LANGUAGES C CXX
@@ -18,6 +17,36 @@ endif()
 
 option(SANDBOX_WARNINGS_AS_ERRORS "Treat warnings as errors" OFF)
 option(SANDBOX_ENABLE_ASAN "Enable AddressSanitizer" OFF)
+
+# Platform-specific settings
+if(WIN32)
+    add_compile_definitions(_UNICODE UNICODE)
+    # MSVC-specific warnings
+    if(MSVC)
+        add_compile_options(/W4)
+        if(SANDBOX_WARNINGS_AS_ERRORS)
+            add_compile_options(/WX)
+        endif()
+    else()
+        # MinGW/Clang on Windows
+        add_compile_options(-Wall -Wextra)
+        if(SANDBOX_WARNINGS_AS_ERRORS)
+            add_compile_options(-Werror)
+        endif()
+    endif()
+elseif(UNIX AND NOT APPLE)
+    # Linux
+    add_compile_options(-Wall -Wextra)
+    if(SANDBOX_WARNINGS_AS_ERRORS)
+        add_compile_options(-Werror)
+    endif()
+
+    # AddressSanitizer for Linux
+    if(SANDBOX_ENABLE_ASAN)
+        add_compile_options(-fsanitize=address)
+        add_link_options(-fsanitize=address)
+    endif()
+endif()
 
 add_subdirectory(src)
 

@@ -1,6 +1,6 @@
 #include "Game/GameLoop.h"
 
-int main(int argc, char* argv[]) {
+int main() {
     GameLoop game;
     game.run();
     return 0;

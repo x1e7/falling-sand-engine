@@ -20,6 +20,9 @@ Third-party dependencies are listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOT
 ![Screenshot](screenshots/17_09_26.png)
 *Preview (17/9/26)*
 
+![Screenshot](screenshots/30_11_26.png)
+*Preview (30/11/26)*
+
 ## TODO
 
 ### v0.2 — Performance (in progress)

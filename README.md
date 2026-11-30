@@ -77,7 +77,7 @@ Dependencies:
 ```powershell
 cmake --preset release
 cmake --build --preset release
-build\release\src\Sand2D.exe
+build\release\src\Debug\Sand2D.exe
 ```
 
 ## Controls

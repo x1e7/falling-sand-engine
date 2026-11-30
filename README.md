@@ -28,8 +28,7 @@ Third-party dependencies are listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOT
 ### v0.2 — Performance (in progress)
 - [ ] Multithreaded simulation
 - [ ] Two-phase tick
-- [ ] RNG optimization
-- [ ] Direct cell access in renderer
+- [x] Direct cell access in renderer
 
 ### v0.3 — Physics
 - [ ] Temperature field

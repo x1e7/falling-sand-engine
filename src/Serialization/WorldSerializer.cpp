@@ -135,19 +135,15 @@ bool WorldSerializer::loadWorld(World& world, const std::string& fileName) {
 }
 
 std::vector<uint8_t> WorldSerializer::serializeParticles(const World& world) {
-    const int width = world.getWidth();
-    const int height = world.getHeight();
-    const size_t totalSize = static_cast<size_t>(width) * static_cast<size_t>(height) * 2;
+    const size_t totalCells = world.totalCells();
+    std::vector<uint8_t> buffer(totalCells * 2);
+    const uint8_t* ids = world.idsData();
+    const uint8_t* ages = world.agesData();
 
-    std::vector<uint8_t> buffer(totalSize);
     uint8_t* ptr = buffer.data();
-
-    for (int y = 0; y < height; ++y) {
-        for (int x = 0; x < width; ++x) {
-            const ParticleInstance* p = world.getParticlePtr(x, y);
-            *ptr++ = p->id;
-            *ptr++ = p->age;
-        }
+    for (size_t i = 0; i < totalCells; ++i) {
+        *ptr++ = ids[i];
+        *ptr++ = ages[i];
     }
     return buffer;
 }

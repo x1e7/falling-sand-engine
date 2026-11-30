@@ -93,13 +93,13 @@ void Renderer::render(World& world, Camera& camera) {
     int minX, minY, maxX, maxY;
     camera.getViewBounds(minX, minY, maxX, maxY);
 
-    const int viewW = camera.getLogicalWidth();
-    const int viewH = camera.getLogicalHeight();
+    const int viewW = maxX - minX;
+    const int viewH = maxY - minY;
+
     createTexture(viewW, viewH);
     if (!m_texture) return;
 
     const uint32_t bg = 0xFF000000u | (m_registry.get(ParticleRegistry::Empty).color & 0x00FFFFFFu);
-
     void* pixels = nullptr;
     int pitch = 0;
     if (!SDL_LockTexture(m_texture, nullptr, &pixels, &pitch)) return;
@@ -118,32 +118,40 @@ void Renderer::render(World& world, Camera& camera) {
             continue;
         }
 
+        const uint8_t* idsRow = world.idsData() + static_cast<size_t>(wy) * worldW;
+        const uint8_t* brRow = world.brightnessData() + static_cast<size_t>(wy) * worldW;
+
         int x = 0;
-        int leftFill = std::clamp(-minX, 0, viewW);
+
+        int leftFill = std::max(0, -minX);
         if (leftFill > 0) {
             std::fill(row, row + leftFill, bg);
             x = leftFill;
         }
 
-        int rightStart = std::clamp(worldW - minX, 0, viewW);
+        int rightStart = std::min(worldW - minX, viewW);
+
         for (; x < rightStart; ++x) {
-            const ParticleInstance* p = world.getParticlePtr(minX + x, wy);
-            row[x] = (p->id == ParticleRegistry::Empty) ? bg : m_colorLUT[p->id][p->brightness];
+            uint8_t id = idsRow[minX + x];
+            uint8_t br = brRow[minX + x];
+            row[x] = (id == ParticleRegistry::Empty) ? bg : m_colorLUT[id][br];
         }
-        if (x < viewW) std::fill(row + x, row + viewW, bg);
+
+        if (x < viewW) {
+            std::fill(row + x, row + viewW, bg);
+        }
     }
 
     SDL_UnlockTexture(m_texture);
 
     SDL_SetRenderDrawColor(m_renderer,
-                           static_cast<uint8_t>((bg >> 16) & 0xFF),
-                           static_cast<uint8_t>((bg >> 8) & 0xFF),
-                           static_cast<uint8_t>(bg & 0xFF),
-                           255);
+        static_cast<uint8_t>((bg >> 16) & 0xFF),
+        static_cast<uint8_t>((bg >> 8) & 0xFF),
+        static_cast<uint8_t>(bg & 0xFF), 255);
     SDL_RenderClear(m_renderer);
 
     SDL_FRect dstRect = {0.0f, 0.0f,
-                         static_cast<float>(m_windowWidth),
-                         static_cast<float>(m_windowHeight)};
+        static_cast<float>(m_windowWidth),
+        static_cast<float>(m_windowHeight)};
     SDL_RenderTexture(m_renderer, m_texture, nullptr, &dstRect);
 }

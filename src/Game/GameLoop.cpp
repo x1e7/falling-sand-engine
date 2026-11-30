@@ -1,7 +1,6 @@
 #include "Game/GameLoop.h"
 #include "Game/Config.h"
 #include "Serialization/WorldSerializer.h"
-
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cstdio>
@@ -35,6 +34,7 @@ GameLoop::GameLoop() {
     m_uiRenderer->init(m_renderer->getRenderer(), basePath("assets/fonts/Pixuf.ttf"), 16);
     m_uiCanvas = std::make_unique<UICanvas>();
 
+    // --- PERFORMANCE METRICS ---
     m_fpsLabel    = addLabel(10.0f,  10.0f, 360.0f, "FPS: 0");
     m_totalLabel  = addLabel(10.0f,  34.0f, 420.0f, "total   : 0.00 ms");
     m_simLabel    = addLabel(10.0f,  54.0f, 420.0f, "sim     : 0.00 ms | 0 us/tick");
@@ -42,8 +42,19 @@ GameLoop::GameLoop() {
     m_chunksLabel = addLabel(10.0f,  94.0f, 420.0f, "chunks  : 0 / 0");
     m_brushLabel  = addLabel(10.0f, 114.0f, 420.0f, "brush   : Sand | radius: 1");
 
+    // --- NEW DEBUG INFO PANELS ---
+    m_worldInfoLabel   = addLabel(10.0f, 140.0f, 420.0f, "World: 4096x512 | Active: 0/512");
+    m_cameraInfoLabel  = addLabel(10.0f, 160.0f, 420.0f, "Cam: (0, 0)");
+    m_mouseInfoLabel   = addLabel(10.0f, 180.0f, 420.0f, "Mouse: (0, 0) | Hover: Empty");
+
+    // Controls hint (bottom right, semi-transparent)
+    m_controlsHintLabel = addLabel(WINDOW_WIDTH - 260.0f, WINDOW_HEIGHT - 100.0f, 250.0f,
+        "WASD: Move | LMB/RMB: Paint/Erase\n1-9: Particles | Scroll: Radius\nSpace: Pause | H: Toggle UI");
+    // Note: You might need to expose 'color' in Label or UIRenderer to make this semi-transparent
+    // For now it uses default white. If you want transparency, modify Label.h to store SDL_Color.
+
     auto pauseBtn = std::make_unique<Button>();
-    pauseBtn->rect = {10.0f, 146.0f, 100.0f, 32.0f};
+    pauseBtn->rect = {10.0f, 210.0f, 100.0f, 32.0f}; // Moved down to avoid overlap with new labels
     pauseBtn->text = "Pause";
     pauseBtn->onClick = [this]() { togglePause(); };
     m_pauseBtn = pauseBtn.get();
@@ -67,14 +78,12 @@ GameLoop::GameLoop() {
         auto btn = std::make_unique<Button>();
         btn->rect = {
             10.0f + static_cast<float>(i % kBtnPerRow) * (kBtnW + kBtnPad),
-            190.0f + static_cast<float>(i / kBtnPerRow) * (kBtnH + kBtnPad),
+            254.0f + static_cast<float>(i / kBtnPerRow) * (kBtnH + kBtnPad), // Moved down
             kBtnW, kBtnH
         };
         btn->text = kBrushNames[i];
-
         const std::string name = kBrushNames[i];
         btn->onClick = [this, id, name]() { setBrush(id, name); };
-
         m_brushButtons.push_back({btn.get(), id});
         m_uiCanvas->addItem(std::move(btn));
     }
@@ -181,15 +190,26 @@ void GameLoop::updateDiagnostics(Uint64 frameStart, Uint64 t1, Uint64 t2,
     m_frameCount++;
     m_fpsTimer += deltaTime;
 
+    // Update FPS every second
     if (m_fpsTimer >= 1.0f) {
         m_fps = m_frameCount;
         m_frameCount = 0;
         m_fpsTimer = 0.0f;
-        if (m_fpsLabel) {
+
+        if (m_fpsLabel && m_showDebugUI) {
             char buf[64];
             std::snprintf(buf, sizeof(buf), "FPS: %d  [%s]", m_fps,
                           m_renderer->isVSync() ? "vsync" : "free");
             m_fpsLabel->text = buf;
+        }
+
+        // Update World Info less frequently (every sec is fine)
+        if (m_worldInfoLabel && m_showDebugUI) {
+            char buf[128];
+            std::snprintf(buf, sizeof(buf), "World: %dx%d | Active: %d/%d chunks",
+                          m_world->getWidth(), m_world->getHeight(),
+                          m_activeChunks, m_totalChunks);
+            m_worldInfoLabel->text = buf;
         }
     }
 
@@ -208,21 +228,21 @@ void GameLoop::updateDiagnostics(Uint64 frameStart, Uint64 t1, Uint64 t2,
 
         char buf[160];
 
-        if (m_totalLabel) {
+        if (m_totalLabel && m_showDebugUI) {
             std::snprintf(buf, sizeof(buf), "total   : %.2f ms", m_msTotal);
             m_totalLabel->text = buf;
         }
-        if (m_simLabel) {
+        if (m_simLabel && m_showDebugUI) {
             std::snprintf(buf, sizeof(buf), "sim     : %.2f ms | %.0f us/tick",
                           m_msSim, m_usPerTick);
             m_simLabel->text = buf;
         }
-        if (m_renderLabel) {
+        if (m_renderLabel && m_showDebugUI) {
             std::snprintf(buf, sizeof(buf), "render  : %.2f ms | present: %.2f ms",
                           m_msRender, m_msPresent);
             m_renderLabel->text = buf;
         }
-        if (m_chunksLabel) {
+        if (m_chunksLabel && m_showDebugUI) {
             std::snprintf(buf, sizeof(buf), "chunks  : %d / %d",
                           m_activeChunks, m_totalChunks);
             m_chunksLabel->text = buf;
@@ -236,6 +256,7 @@ void GameLoop::updateDiagnostics(Uint64 frameStart, Uint64 t1, Uint64 t2,
     }
 }
 
+// FIXED: Uses SoA interface directly
 void GameLoop::paintBrush(int wx, int wy, ParticleId id) {
     const int r2 = m_brushRadius * m_brushRadius;
     const bool erase = (id == ParticleRegistry::Empty);
@@ -246,7 +267,9 @@ void GameLoop::paintBrush(int wx, int wy, ParticleId id) {
             const int nx = wx + dx, ny = wy + dy;
             if (!m_world->isInside(nx, ny)) continue;
 
-            ParticleId current = m_world->getParticlePtr(nx, ny)->id;
+            size_t idx = m_world->index(nx, ny);
+            ParticleId current = m_world->idsData()[idx];
+
             if (erase || current == ParticleRegistry::Empty || current == m_smokeId) {
                 m_world->setParticle(nx, ny, id);
             }
@@ -290,6 +313,12 @@ void GameLoop::handleInput(float deltaTime) {
                     case SDL_SCANCODE_ESCAPE: m_running = false; break;
                     case SDL_SCANCODE_F5: m_renderer->setVSync(!m_renderer->isVSync()); break;
                     case SDL_SCANCODE_S: if (ctrl) saveWorld(); break;
+
+                    // NEW: Toggle Debug UI
+                    case SDL_SCANCODE_H:
+                        m_showDebugUI = !m_showDebugUI;
+                        break;
+
                     default: break;
                 }
                 break;
@@ -314,8 +343,9 @@ void GameLoop::handleInput(float deltaTime) {
     Vec2f mouse{mx, my};
 
     m_uiCanvas->update(deltaTime, mouse);
-    if (m_uiCanvas->isMouseCaptured()) return;
+    bool uiCaptured = m_uiCanvas->isMouseCaptured();
 
+    // Keyboard always works (even if UI captured, unless we want strict UI mode)
     const bool* keys = SDL_GetKeyboardState(nullptr);
     Vec2f moveDelta{0.0f, 0.0f};
     const float moveSpeed = 800.0f;
@@ -328,15 +358,47 @@ void GameLoop::handleInput(float deltaTime) {
 
     m_camera->move(moveDelta * deltaTime);
 
-    Vec2f worldPos = m_camera->screenToWorld(Vec2f(mouse.x, mouse.y));
+    // Calculate world pos for brush AND debug info
+    Vec2f worldPos = m_camera->screenToWorld(mouse);
     int wx = static_cast<int>(worldPos.x);
     int wy = static_cast<int>(worldPos.y);
 
-    if (mouseState & SDL_BUTTON_LMASK) paintBrush(wx, wy, m_currentBrush);
-    if (mouseState & SDL_BUTTON_RMASK) paintBrush(wx, wy, ParticleRegistry::Empty);
+    // NEW: Update Camera & Mouse Debug Labels EVERY FRAME
+    if (m_showDebugUI) {
+        if (m_cameraInfoLabel) {
+            auto camPos = m_camera->getPosition();
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "Cam: (%.0f, %.0f)", camPos.x, camPos.y);
+            m_cameraInfoLabel->text = buf;
+        }
+
+        if (m_mouseInfoLabel) {
+            // Get particle under cursor safely
+            uint8_t hoverId = 0;
+            if (m_world->isInside(wx, wy)) {
+                hoverId = m_world->idsData()[m_world->index(wx, wy)];
+            }
+            const auto& def = m_registry.get(static_cast<ParticleId>(hoverId));
+
+            char buf[128];
+            std::snprintf(buf, sizeof(buf), "Mouse: (%d, %d) | Hover: %s (r=%d)",
+                          wx, wy, def.name.c_str(), m_brushRadius);
+            m_mouseInfoLabel->text = buf;
+        }
+    }
+
+    // Brush only works when UI is not capturing mouse
+    if (!uiCaptured) {
+        if (mouseState & SDL_BUTTON_LMASK) paintBrush(wx, wy, m_currentBrush);
+        if (mouseState & SDL_BUTTON_RMASK) paintBrush(wx, wy, ParticleRegistry::Empty);
+    }
 }
 
 void GameLoop::render() {
     m_renderer->render(*m_world, *m_camera);
-    m_uiCanvas->render(*m_uiRenderer);
+
+    // NEW: Conditional UI rendering
+    if (m_showDebugUI) {
+        m_uiCanvas->render(*m_uiRenderer);
+    }
 }
